@@ -17,6 +17,7 @@ if pygame is not None:
     from chess_game.ai import Level
     from chess_game.board import BLACK, WHITE, square
     from chess_game.gui.app import App, PLAYING, SETUP
+    from chess_game.gui.render import PieceSprites
 
 
 @unittest.skipIf(pygame is None, "pygame not installed")
@@ -214,6 +215,27 @@ class GuiTests(unittest.TestCase):
         for t in workers:
             t.join(timeout=1.0)
             self.assertFalse(t.is_alive(), "AI thread did not stop promptly")
+
+    def test_piece_sprites_load_png_assets(self):
+        app = self.make_app()
+        sprites = app.view.pieces
+        self.assertTrue(sprites.uses_assets)
+        expected = {"K", "Q", "R", "B", "N", "P", "k", "q", "r", "b", "n", "p"}
+        self.assertEqual(set(sprites.images.keys()), expected)
+        for surf in sprites.images.values():
+            self.assertEqual(surf.get_size(), (sprites.size, sprites.size))
+        # Scaling to a different square size preserves all 12 assets at the new size.
+        scaled = PieceSprites(64)
+        self.assertTrue(scaled.uses_assets)
+        for surf in scaled.images.values():
+            self.assertEqual(surf.get_size(), (64, 64))
+
+    def test_piece_sprites_fallback_without_assets(self):
+        app = self.make_app()
+        fallback = PieceSprites(80, use_glyphs=False, assets_dir=None)
+        self.assertFalse(fallback.uses_assets)
+        self.assertFalse(fallback.uses_glyphs)
+        self.assertEqual(len(fallback.images), 12)
 
 
 if __name__ == "__main__":

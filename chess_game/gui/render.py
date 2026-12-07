@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Iterable, Optional
 
 import pygame
@@ -15,7 +16,9 @@ SELECTED = (106, 160, 80, 170)
 TARGET = (20, 85, 30, 110)
 CHECK = (220, 40, 40)
 
-# Solid chess symbols, drawn in either colour with an outline.
+ASSETS_DIR = Path(__file__).resolve().parent / "assets" / "pieces"
+
+# Solid chess symbols, kept as a fallback if image assets are unavailable.
 GLYPHS = {"K": "♚", "Q": "♛", "R": "♜", "B": "♝", "N": "♞", "P": "♟"}
 FONT_CANDIDATES = ("dejavusans", "notosanssymbols2", "freeserif", "segoeuisymbol", "applesymbols", "arialunicodems")
 
@@ -23,7 +26,10 @@ FONT_CANDIDATES = ("dejavusans", "notosanssymbols2", "freeserif", "segoeuisymbol
 def _glyph_font(size: int) -> Optional[pygame.font.Font]:
     """A font that really contains the chess symbols, or None."""
     for name in FONT_CANDIDATES:
-        path = pygame.font.match_font(name)
+        try:
+            path = pygame.font.match_font(name)
+        except OSError:
+            return None
         if not path:
             continue
         font = pygame.font.Font(path, size)
@@ -32,18 +38,57 @@ def _glyph_font(size: int) -> Optional[pygame.font.Font]:
     return None
 
 
+def _piece_filename(kind: str, white: bool) -> str:
+    """Asset filename (e.g. 'wK.png', 'bP.png') for a piece kind and colour."""
+    return f"{'w' if white else 'b'}{kind}.png"
+
+
 class PieceSprites:
     """Pre-rendered piece images for one square size."""
 
-    def __init__(self, size: int, use_glyphs: bool = True) -> None:
+    def __init__(
+        self,
+        size: int,
+        use_glyphs: bool = True,
+        assets_dir: Optional[Path] = ASSETS_DIR,
+    ) -> None:
         self.size = size
+        self.images: dict[str, pygame.Surface] = {}
+        self.uses_assets = False
+        self.uses_glyphs = False
+
+        if assets_dir is not None and self._load_assets(Path(assets_dir)):
+            self.uses_assets = True
+            return
+
         font = _glyph_font(int(size * 0.82)) if use_glyphs else None
         self.uses_glyphs = font is not None
-        self.images: dict[str, pygame.Surface] = {}
         for kind in GLYPHS:
             for white in (True, False):
                 symbol = kind if white else kind.lower()
                 self.images[symbol] = self._glyph(font, kind, white) if font else self._fallback(kind, white)
+
+    def _load_assets(self, assets_dir: Path) -> bool:
+        """Load and scale all 12 piece PNGs from assets_dir. Returns False if any are missing."""
+        loaded: dict[str, pygame.Surface] = {}
+        has_display = pygame.display.get_surface() is not None
+        for kind in GLYPHS:
+            for white in (True, False):
+                path = assets_dir / _piece_filename(kind, white)
+                if not path.is_file():
+                    return False
+                try:
+                    img = pygame.image.load(str(path))
+                except pygame.error:
+                    return False
+                if has_display:
+                    img = img.convert_alpha()
+                if img.get_size() != (self.size, self.size):
+                    img = pygame.transform.smoothscale(img, (self.size, self.size))
+                symbol = kind if white else kind.lower()
+                loaded[symbol] = img
+        self.images = loaded
+        return True
 
     def _glyph(self, font: pygame.font.Font, kind: str, white: bool) -> pygame.Surface:
         fill = (250, 250, 250) if white else (25, 25, 25)
